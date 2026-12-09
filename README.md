@@ -2,6 +2,8 @@
 
 An interactive, client-side 2D Computational Fluid Dynamics (CFD) wind-tunnel simulator built with **React**, **TypeScript**, **Vite**, and **HTML5 Canvas**. Designed to visualize subsonic incompressible flow, laminar-to-turbulent wake transitions, and supersonic shockwave formations in real time.
 
+**Live Demo:** https://fluid-flow-simulations.vercel.app/
+
 ## Key Features
 
 ### Dual-Regime Physics Engine
