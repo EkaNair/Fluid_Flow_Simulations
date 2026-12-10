@@ -1,6 +1,7 @@
 import {
   Camera,
   Eraser,
+  Info,
   PanelLeftClose,
   PanelLeftOpen,
   Pause,
@@ -20,6 +21,7 @@ interface TopHudProps {
   onResetFlow: () => void;
   onClearObstacles: () => void;
   onExportSnapshot: () => void;
+  onOpenPhysicsModal: () => void;
 }
 
 export function TopHud({
@@ -31,8 +33,10 @@ export function TopHud({
   onResetFlow,
   onClearObstacles,
   onExportSnapshot,
+  onOpenPhysicsModal,
 }: TopHudProps) {
-  const regimeClass = telemetry.flowState.toLowerCase();
+  const regimeClass =
+    telemetry.flowState === '2D Chaotic' ? 'turbulent' : telemetry.flowState.toLowerCase();
 
   return (
     <header className="top-hud">
@@ -114,6 +118,15 @@ export function TopHud({
         <button type="button" className="icon-btn" onClick={onExportSnapshot}>
           <Camera size={14} />
           Export Snapshot (PNG)
+        </button>
+        <button
+          type="button"
+          className="icon-btn"
+          onClick={onOpenPhysicsModal}
+          title="Physics glossary, assumptions & numerical limits"
+        >
+          <Info size={14} />
+          Physics &amp; Limits
         </button>
       </div>
     </header>

@@ -1,5 +1,6 @@
 import {
   AFTERMATH_STOPS,
+  DIVERGENCE_STOPS,
   MACH_STOPS,
   VORTICITY_STOPS,
   stopsToCssGradient,
@@ -32,6 +33,10 @@ export function LegendBar({ visualization, machScaleMax, probe, tool }: LegendBa
     title = 'Vorticity (∇×u)';
     gradient = stopsToCssGradient(VORTICITY_STOPS);
     ticks = ['−ω (CW)', '−0.5ω', '0 (Irrotational)', '+0.5ω', '+ω (CCW)'];
+  } else if (visualization === 'divergence') {
+    title = 'Divergence (∇·u)';
+    gradient = stopsToCssGradient(DIVERGENCE_STOPS);
+    ticks = ['− (Compress)', '−0.5', '0 (Incomp.)', '+0.5', '+ (Expand)'];
   } else {
     title = 'Aftermath (Avg M)';
     gradient = stopsToCssGradient(AFTERMATH_STOPS);
@@ -64,8 +69,9 @@ export function LegendBar({ visualization, machScaleMax, probe, tool }: LegendBa
             <span style={{ color: '#94a3b8' }}>PROBE: SOLID OBSTACLE BOUNDARY</span>
           ) : (
             <span style={{ color: '#bae6fd' }}>
-              PROBE: {probe.speedMs.toFixed(1)} m/s &nbsp;|&nbsp; M {probe.mach.toFixed(3)} &nbsp;|&nbsp; ω{' '}
-              {probe.vorticity.toFixed(0)} s⁻¹
+              PROBE: {probe.speedMs.toFixed(1)} m/s &nbsp;|&nbsp; M {probe.mach.toFixed(3)}{' '}
+              &nbsp;|&nbsp; ω {probe.vorticity.toFixed(0)} s⁻¹ &nbsp;|&nbsp; ∇·u{' '}
+              {probe.divergence.toFixed(0)} s⁻¹
             </span>
           )
         ) : tool === 'draw' ? (

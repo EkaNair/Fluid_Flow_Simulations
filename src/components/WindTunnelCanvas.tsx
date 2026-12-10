@@ -392,7 +392,7 @@ export function WindTunnelCanvas({
     ? Math.min(window.innerWidth - 180, floatingProbe.clientX + 16)
     : 0;
   const probeTop = floatingProbe
-    ? Math.max(60, Math.min(window.innerHeight - 130, floatingProbe.clientY + 16))
+    ? Math.max(60, Math.min(window.innerHeight - 150, floatingProbe.clientY + 16))
     : 0;
 
   return (
@@ -426,6 +426,10 @@ export function WindTunnelCanvas({
               <div className="probe-row">
                 <span className="probe-key">VORTICITY</span>
                 <span className="probe-val">{floatingProbe.vorticity.toFixed(0)} s⁻¹</span>
+              </div>
+              <div className="probe-row">
+                <span className="probe-key">DIVERGENCE</span>
+                <span className="probe-val">{floatingProbe.divergence.toFixed(0)} s⁻¹</span>
               </div>
             </>
           )}

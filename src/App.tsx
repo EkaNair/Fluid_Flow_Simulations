@@ -2,6 +2,7 @@ import { useCallback, useMemo, useRef, useState } from 'react';
 import { ControlSidebar } from './components/ControlSidebar';
 import { LegendBar } from './components/LegendBar';
 import { MaskArchitectureModal } from './components/MaskArchitectureModal';
+import { PhysicsLimitsModal } from './components/PhysicsLimitsModal';
 import { TopHud } from './components/TopHud';
 import { WindTunnelCanvas } from './components/WindTunnelCanvas';
 import {
@@ -59,6 +60,7 @@ export default function App() {
   const [isPlaying, setIsPlaying] = useState(true);
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [archModalOpen, setArchModalOpen] = useState(false);
+  const [physicsModalOpen, setPhysicsModalOpen] = useState(false);
 
   const [uploadedAsset, setUploadedAsset] = useState<UploadedImageAsset | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -162,9 +164,9 @@ export default function App() {
       if (pref === 'supersonic' && prev.speedMs <= f.speedOfSound * 1.05) {
         // Jump cleanly into supersonic range (Mach 1.8)
         nextSpeed = Math.round(f.speedOfSound * 1.8);
-      } else if (pref === 'subsonic' && prev.speedMs > f.speedOfSound * 0.92) {
-        // Clamp safely back into subsonic envelope
-        nextSpeed = Math.round(f.speedOfSound * 0.45);
+      } else if (pref === 'subsonic' && prev.speedMs > f.speedOfSound * 0.28) {
+        // Clamp safely into valid low-Mach LBM envelope (M = 0.20 < 0.30)
+        nextSpeed = Math.round(f.speedOfSound * 0.2);
       }
       return {
         ...prev,
@@ -173,6 +175,52 @@ export default function App() {
       };
     });
   }, []);
+
+  const handleApplyFlowPreset = useCallback(
+    (preset: 'laminar' | 'karman' | 'chaotic') => {
+      if (preset === 'laminar') {
+        setParams((prev) => ({
+          ...prev,
+          regimePreference: 'subsonic',
+          speedMs: prev.fluid === 'air' ? 4 : 0.5,
+          viscosityMultiplier: prev.fluid === 'air' ? 250 : 300,
+        }));
+      } else if (preset === 'karman') {
+        // Textbook alternating Karman vortex street: Cylinder at M < 0.2, Re = 150
+        maskManager.clearFreehand();
+        setTool('move');
+        setTransform((prev) => ({
+          ...prev,
+          preset: 'cylinder',
+          cxNorm: 0.26,
+          cyNorm: 0.5,
+          scale: 1.0,
+          rotationDeg: 0,
+        }));
+        setParams((prev) => ({
+          ...prev,
+          regimePreference: 'subsonic',
+          speedMs: prev.fluid === 'air' ? 18 : 1.2,
+          viscosityMultiplier: 200,
+          nozzleWidthFrac: 1.0,
+          nozzleOffsetFrac: 0.0,
+          impactAngleDeg: 0,
+          visualization: 'vorticity',
+        }));
+        setMaskSyncSignal((s) => s + 1);
+        setResetSignal((s) => s + 1);
+      } else {
+        // High-Re 2D chaotic wake within valid low-Mach LBM range (M = 0.20 in air)
+        setParams((prev) => ({
+          ...prev,
+          regimePreference: 'subsonic',
+          speedMs: prev.fluid === 'air' ? 68 : 6,
+          viscosityMultiplier: 0.5,
+        }));
+      }
+    },
+    [maskManager]
+  );
 
   const handleUpdateTransform = useCallback(
     (patch: Partial<ObstacleTransform>) => {
@@ -293,6 +341,7 @@ export default function App() {
         onResetFlow={handleResetFlow}
         onClearObstacles={handleClearObstacles}
         onExportSnapshot={handleExportSnapshot}
+        onOpenPhysicsModal={() => setPhysicsModalOpen(true)}
       />
 
       <div className="workspace-body">
@@ -308,10 +357,12 @@ export default function App() {
           onUpdateTransform={handleUpdateTransform}
           onSelectFluid={handleSelectFluid}
           onSelectRegimePreference={handleSelectRegimePreference}
+          onApplyFlowPreset={handleApplyFlowPreset}
           onSelectPreset={handleSelectPreset}
           onSelectTool={setTool}
           onUploadImage={handleUploadImage}
           onOpenArchitectureModal={() => setArchModalOpen(true)}
+          onOpenPhysicsModal={() => setPhysicsModalOpen(true)}
         />
 
         <main className="viewport-column">
@@ -349,6 +400,11 @@ export default function App() {
         solidCells={telemetry.solidCells}
         totalCells={telemetry.totalCells}
         onClose={() => setArchModalOpen(false)}
+      />
+
+      <PhysicsLimitsModal
+        open={physicsModalOpen}
+        onClose={() => setPhysicsModalOpen(false)}
       />
     </div>
   );

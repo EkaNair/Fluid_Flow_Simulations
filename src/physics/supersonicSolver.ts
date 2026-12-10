@@ -177,6 +177,7 @@ export class SupersonicSolver {
   uxNorm = new Float32Array(this.size);
   uyNorm = new Float32Array(this.size);
   curlField = new Float32Array(this.size);
+  divField = new Float32Array(this.size);
   avgMachField = new Float32Array(this.size);
 
   // Scratch buffers for fast Euclidean distance & surface normal computation
@@ -435,6 +436,7 @@ export class SupersonicSolver {
           this.uxNorm[idx] = dirX * (jetMach / mInf);
           this.uyNorm[idx] = dirY * (jetMach / mInf);
           this.curlField[idx] = 0;
+          this.divField[idx] = 0;
           this.avgMachField[idx] = jetMach;
         }
       }
@@ -720,7 +722,7 @@ export class SupersonicSolver {
     let wakeCurr = new Float32Array(nWakeLen);
     let wakeNext = new Float32Array(nWakeLen);
 
-    const longDecay = 1 / Math.max(32, bodyLength * 1.15);
+    const longDecay = 1 / Math.max(24, bodyLength * 0.85);
 
     for (let ks = 0; ks < sWakeLen; ks++) {
       const sVal = sWakeStart + ks;
@@ -762,7 +764,7 @@ export class SupersonicSolver {
         const nearBotContour = nBottom[sBin] > -1e8 && Math.abs(nVal - nBottom[sBin]) <= 5;
         const isWindwardSide =
           (nearTopContour && topSlope < -0.12) || (nearBotContour && botSlope > 0.12);
-        const alpha = isWindwardSide ? 0.02 : 0.095;
+        const alpha = isWindwardSide ? 0.025 : 0.145;
         const diffused = (1 - 2 * alpha) * wC + alpha * (wL + wR);
 
         // Sheltered concave pockets between upstream/downstream parts recover slowly
@@ -983,7 +985,7 @@ export class SupersonicSolver {
       }
     }
 
-    // 6. Compute curl / shear vorticity across shock & wake shear layers
+    // 6. Compute curl (vorticity) and divergence (compression shocks < 0, expansions > 0)
     for (let y = 1; y < ny - 1; y++) {
       for (let x = 1; x < nx - 1; x++) {
         const idx = y * nx + x;
@@ -995,11 +997,15 @@ export class SupersonicSolver {
           this.solidMask[idx + nx] === 1
         ) {
           this.curlField[idx] = 0;
+          this.divField[idx] = 0;
           continue;
         }
         const duyDx = 0.5 * (this.uyNorm[idx + 1] - this.uyNorm[idx - 1]);
         const duxDy = 0.5 * (this.uxNorm[idx + nx] - this.uxNorm[idx - nx]);
+        const duxDx = 0.5 * (this.uxNorm[idx + 1] - this.uxNorm[idx - 1]);
+        const duyDy = 0.5 * (this.uyNorm[idx + nx] - this.uyNorm[idx - nx]);
         this.curlField[idx] = duyDx - duxDy;
+        this.divField[idx] = duxDx + duyDy;
       }
     }
 
@@ -1124,6 +1130,7 @@ export class SupersonicSolver {
         speedMs: 0,
         mach: 0,
         vorticity: 0,
+        divergence: 0,
         isSolid: true,
         uxNorm: 0,
         uyNorm: 0,
@@ -1160,16 +1167,23 @@ export class SupersonicSolver {
       this.curlField[i10] * w10 +
       this.curlField[i01] * w01 +
       this.curlField[i11] * w11;
+    const div =
+      this.divField[i00] * w00 +
+      this.divField[i10] * w10 +
+      this.divField[i01] * w01 +
+      this.divField[i11] * w11;
 
     const fluid = FLUIDS[params.fluid];
     const speedMs = mach * fluid.speedOfSound;
     const cellMeters = OBSTACLE_CHAR_LENGTH_METERS / 20;
     const physicalVorticity = curl * (params.speedMs / cellMeters);
+    const physicalDivergence = div * (params.speedMs / cellMeters);
 
     return {
       speedMs,
       mach,
       vorticity: physicalVorticity,
+      divergence: physicalDivergence,
       isSolid: false,
       uxNorm: uxN,
       uyNorm: uyN,

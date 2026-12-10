@@ -43,6 +43,8 @@ interface ControlSidebarProps {
   onSelectTool: (tool: InteractionTool) => void;
   onUploadImage: (file: File) => void;
   onOpenArchitectureModal: () => void;
+  onApplyFlowPreset: (preset: 'laminar' | 'karman' | 'chaotic') => void;
+  onOpenPhysicsModal: () => void;
 }
 
 export function ControlSidebar({
@@ -61,6 +63,8 @@ export function ControlSidebar({
   onSelectTool,
   onUploadImage,
   onOpenArchitectureModal,
+  onApplyFlowPreset,
+  onOpenPhysicsModal,
 }: ControlSidebarProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
   const fluid = FLUIDS[params.fluid];
@@ -68,7 +72,7 @@ export function ControlSidebar({
   // Logarithmic slider mapping for viscosityMultiplier in [0.05 .. 40.0]
   // Left = low viscosity (high Re -> Turbulent), Right = high viscosity (low Re -> Laminar)
   const logMin = Math.log10(0.05);
-  const logMax = Math.log10(40.0);
+  const logMax = Math.log10(400.0);
   const viscSliderVal = (Math.log10(params.viscosityMultiplier) - logMin) / (logMax - logMin);
 
   const handleViscositySlider = (raw01: number) => {
@@ -303,30 +307,31 @@ export function ControlSidebar({
               color: '#64748b',
             }}
           >
-            <span>Turbulent (Low ν)</span>
+            <span>2D Chaotic (Low ν)</span>
             <span>Laminar (High ν)</span>
           </div>
           <div className="mini-pills">
             <button
               type="button"
               className="mini-pill"
-              onClick={() => onUpdateParams({ viscosityMultiplier: 28 })}
+              onClick={() => onApplyFlowPreset('laminar')}
             >
               Laminar
             </button>
             <button
               type="button"
               className="mini-pill"
-              onClick={() => onUpdateParams({ viscosityMultiplier: 4.5 })}
+              title="Cylinder at M = 0.05, Re = 150 (textbook alternating vortex street)"
+              onClick={() => onApplyFlowPreset('karman')}
             >
-              Karman Street
+              Kármán Street
             </button>
             <button
               type="button"
               className="mini-pill"
-              onClick={() => onUpdateParams({ viscosityMultiplier: 0.25 })}
+              onClick={() => onApplyFlowPreset('chaotic')}
             >
-              Turbulent
+              High-Re Chaotic
             </button>
           </div>
         </div>
@@ -616,6 +621,13 @@ export function ControlSidebar({
           </span>
           <ChevronRight size={14} />
         </button>
+        <button type="button" className="cad-arch-btn" onClick={onOpenPhysicsModal}>
+          <span style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <Info size={13} />
+            Physics &amp; Limits
+          </span>
+          <ChevronRight size={14} />
+        </button>
       </section>
 
       {/* 4. Visualization & Overlays */}
@@ -627,11 +639,12 @@ export function ControlSidebar({
           </span>
         </div>
 
-        <div className="segmented-group cols-3">
+        <div className="segmented-group cols-2">
           {(
             [
               ['mach', 'Mach'],
               ['vorticity', 'Vorticity'],
+              ['divergence', 'Divergence'],
               ['aftermath', 'Aftermath'],
             ] as Array<[VisualizationMode, string]>
           ).map(([id, label]) => (

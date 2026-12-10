@@ -49,6 +49,17 @@ export const VORTICITY_STOPS: RgbStop[] = [
   [1.0, 254, 215, 170],
 ];
 
+// Diverging Divergence (∇·u) colormap (magenta compression <-> dark slate <-> teal expansion)
+export const DIVERGENCE_STOPS: RgbStop[] = [
+  [0.0, 253, 210, 232],
+  [0.18, 236, 72, 153],
+  [0.38, 109, 25, 82],
+  [0.5, 11, 16, 27],
+  [0.62, 15, 76, 92],
+  [0.82, 45, 212, 191],
+  [1.0, 204, 251, 241],
+];
+
 // Aftermath / Time-Averaged Speed Field colormap (deep obsidian-violet -> magenta -> amber -> white-gold)
 export const AFTERMATH_STOPS: RgbStop[] = [
   [0.0, 8, 11, 20],
@@ -62,6 +73,7 @@ export const AFTERMATH_STOPS: RgbStop[] = [
 
 export const MACH_LUT = buildLut(MACH_STOPS);
 export const VORTICITY_LUT = buildLut(VORTICITY_STOPS);
+export const DIVERGENCE_LUT = buildLut(DIVERGENCE_STOPS);
 export const AFTERMATH_LUT = buildLut(AFTERMATH_STOPS);
 
 export function stopsToCssGradient(stops: RgbStop[]): string {

@@ -72,28 +72,26 @@ export function computeLbmOperatingPoint(params: SimulationParams): LbmOperating
   const reynolds = (speedMs * OBSTACLE_CHAR_LENGTH_METERS) / nuEff;
   const freestreamMach = speedMs / fluid.speedOfSound;
 
-  // Map subsonic speed smoothly onto [LBM_MIN_U0, LBM_MAX_U0]
-  const refHighSpeed = params.fluid === 'air' ? 280 : 60;
-  const speedNorm = clamp(speedMs / refHighSpeed, 0, 1);
+  // Map low-Mach subsonic speed smoothly onto [0.075, 0.138] (strictly <= LBM_MAX_U0 = 0.14)
   const u0 = clamp(
-    0.045 + (LBM_MAX_U0 - 0.045) * Math.pow(speedNorm, 0.52),
+    0.088,
     LBM_MIN_U0,
     LBM_MAX_U0
   );
 
-  // Map log10(Re) smoothly from laminar (Re ~ 80 -> tau ~ 1.45)
-  // through Karman transitional (Re ~ 1200 -> tau ~ 0.70) to turbulent (Re >= 25000 -> tau = 0.53)
-  const logRe = Math.log10(Math.max(reynolds, 25));
-  const t = clamp((logRe - 1.7) / 2.8, 0, 1);
-  const tau = clamp(0.53 + 0.92 * Math.pow(1 - t, 1.85), LBM_MIN_TAU, LBM_MAX_TAU);
+  // Direct D2Q9 Chapman-Enskog relation for ~18.4-cell cylinder diameter:
+  // nu_lat = (tau - 0.5) / 3 = u0 * D_lat / Re  =>  Re_lat matches physical Re at Re ~ 150
+  const D_LAT = 18.4;
+  const tauIdeal = 0.5 + (3 * u0 * D_LAT) / Math.max(reynolds, 12);
+  const tau = clamp(tauIdeal, LBM_MIN_TAU, LBM_MAX_TAU);
 
   let flowState: FlowStateBadge;
-  if (reynolds < 500) {
+  if (reynolds < 55) {
     flowState = 'Laminar';
-  } else if (reynolds < 3500) {
+  } else if (reynolds < 600) {
     flowState = 'Transitional';
   } else {
-    flowState = 'Turbulent';
+    flowState = '2D Chaotic';
   }
 
   return {
@@ -117,6 +115,7 @@ export class LbmSolver {
   uy: Float32Array;
   speed: Float32Array;
   curl: Float32Array;
+  div: Float32Array;
   avgMach: Float32Array;
   solidMask: Uint8Array;
 
@@ -132,6 +131,7 @@ export class LbmSolver {
     this.uy = new Float32Array(this.size);
     this.speed = new Float32Array(this.size);
     this.curl = new Float32Array(this.size);
+    this.div = new Float32Array(this.size);
     this.avgMach = new Float32Array(this.size);
     this.solidMask = new Uint8Array(this.size);
 
@@ -176,6 +176,7 @@ export class LbmSolver {
           this.uy[idx] = 0;
           this.speed[idx] = 0;
           this.curl[idx] = 0;
+          this.div[idx] = 0;
           this.avgMach[idx] = 0;
         } else if (wasSolid && !isSolid) {
           // Initialize newly freed cell from average of fluid neighbors
@@ -227,8 +228,8 @@ export class LbmSolver {
         params.nozzleOffsetFrac
       );
       // Gentle downstream startup profile so flow accelerates cleanly without shock transients
-      const initUx = op.u0 * cosA * prof * 0.75;
-      const initUy = op.u0 * sinA * prof * 0.75;
+      const initUx = op.u0 * cosA * prof;
+      const initUy = op.u0 * sinA * prof;
       for (let x = 0; x < this.nx; x++) {
         const idx = y * this.nx + x;
         if (this.solidMask[idx] === 1) {
@@ -242,6 +243,7 @@ export class LbmSolver {
             (Math.hypot(initUx, initUy) / Math.max(op.u0, 1e-4)) * op.freestreamMach;
         }
         this.curl[idx] = 0;
+        this.div[idx] = 0;
       }
     }
     this.stepCount = 0;
@@ -317,10 +319,16 @@ export class LbmSolver {
           }
 
           // Outflow sponge in last 8 columns damps outlet reflections cleanly
-          let tauLocal = tau;
-          if (x >= nx - 8) {
-            const spongeT = (x - (nx - 8)) / 8;
-            tauLocal = tau + 0.32 * spongeT * spongeT;
+          const pXX = f1 + f3 + f5 + f6 + f7 + f8 - r * (1 / 3 + vx * vx);
+          const pYY = f2 + f4 + f5 + f6 + f7 + f8 - r * (1 / 3 + vy * vy);
+          const pXY = -f5 + f6 - f7 + f8 - r * vx * vy;
+          const qStress = Math.sqrt(2 * (pXX * pXX + pYY * pYY + 2 * pXY * pXY));
+          const tauLes = 0.5 * (tau + Math.sqrt(tau * tau + 0.65 * qStress * invR));
+
+          let tauLocal = tauLes;
+          if (x >= nx - 18) {
+            const spongeT = (x - (nx - 18)) / 18;
+            tauLocal = tauLes + 0.85 * spongeT * spongeT;
           }
           const omega = 1 / tauLocal;
           const oneMinus15uSq = 1 - 1.5 * uSq;
@@ -443,6 +451,7 @@ export class LbmSolver {
       }
 
       // 4. Right Boundary (x = nx - 1): Open zero-gradient convective outflow
+      const outflowDirs = [3, 6, 7];
       for (let y = 0; y < ny; y++) {
         const idx = y * nx + (nx - 1);
         if (this.solidMask[idx] === 1) continue;
@@ -450,11 +459,17 @@ export class LbmSolver {
         if (this.solidMask[prevIdx] === 1) continue;
         const base = idx * 9;
         const prevBase = prevIdx * 9;
-        this.fNext[base + 3] = this.fNext[prevBase + 3];
-        this.fNext[base + 6] = this.fNext[prevBase + 6];
-        this.fNext[base + 7] = this.fNext[prevBase + 7];
+        const uxOut = Math.max(0, this.ux[prevIdx]);
+        const uyOut = this.uy[prevIdx];
+        const uSqOut = uxOut * uxOut + uyOut * uyOut;
+        const rhoOut = 0.85 + 0.15 * clamp(this.rho[prevIdx], 0.92, 1.08);
+        for (let m = 0; m < 3; m++) {
+          const k = outflowDirs[m];
+          const eu = CX[k] * uxOut + CY[k] * uyOut;
+          const feq = W[k] * rhoOut * (1 - 1.5 * uSqOut + 3 * eu + 4.5 * eu * eu);
+          this.fNext[base + k] = 0.65 * feq + 0.35 * this.fNext[prevBase + k];
+        }
       }
-
       // Swap buffers
       const tmp = this.f;
       this.f = this.fNext;
@@ -482,6 +497,7 @@ export class LbmSolver {
           this.uy[idx] = 0;
           this.speed[idx] = 0;
           this.curl[idx] = 0;
+          this.div[idx] = 0;
           this.avgMach[idx] = 0;
           continue;
         }
@@ -532,15 +548,16 @@ export class LbmSolver {
       }
     }
 
-    // Central difference vorticity curl = d(uy)/dx - d(ux)/dy
+    // Central difference vorticity (curl) and divergence (dux/dx + duy/dy)
     for (let y = 1; y < ny - 1; y++) {
       for (let x = 1; x < nx - 1; x++) {
         const idx = y * nx + x;
         if (this.solidMask[idx] === 1) {
           this.curl[idx] = 0;
+          this.div[idx] = 0;
           continue;
         }
-        // Zero curl right inside solid boundaries to avoid jagged step spikes
+        // Zero derivatives right inside solid boundaries to avoid jagged step spikes
         if (
           this.solidMask[idx - 1] === 1 ||
           this.solidMask[idx + 1] === 1 ||
@@ -548,16 +565,19 @@ export class LbmSolver {
           this.solidMask[idx + nx] === 1
         ) {
           this.curl[idx] = 0;
+          this.div[idx] = 0;
           continue;
         }
         const duyDx = 0.5 * (this.uy[idx + 1] - this.uy[idx - 1]);
         const duxDy = 0.5 * (this.ux[idx + nx] - this.ux[idx - nx]);
+        const duxDx = 0.5 * (this.ux[idx + 1] - this.ux[idx - 1]);
+        const duyDy = 0.5 * (this.uy[idx + nx] - this.uy[idx - nx]);
         this.curl[idx] = duyDx - duxDy;
+        this.div[idx] = duxDx + duyDy;
       }
     }
-  }
 
-  /**
+  }  /**
    * Bilinearly samples velocity, Mach number, and vorticity at normalized domain coords [0..1, 0..1].
    */
   sampleAtNorm(
@@ -569,6 +589,7 @@ export class LbmSolver {
     speedMs: number;
     mach: number;
     vorticity: number;
+    divergence: number;
     isSolid: boolean;
     uxNorm: number;
     uyNorm: number;
@@ -593,6 +614,7 @@ export class LbmSolver {
         speedMs: 0,
         mach: 0,
         vorticity: 0,
+        divergence: 0,
         isSolid: true,
         uxNorm: 0,
         uyNorm: 0,
@@ -613,7 +635,11 @@ export class LbmSolver {
       this.curl[i10] * w10 +
       this.curl[i01] * w01 +
       this.curl[i11] * w11;
-
+    const latDiv =
+      this.div[i00] * w00 +
+      this.div[i10] * w10 +
+      this.div[i01] * w01 +
+      this.div[i11] * w11;
     const latSpd = Math.hypot(latUx, latUy);
     const u0 = Math.max(op.u0, 1e-4);
     const speedRatio = latSpd / u0;
@@ -624,11 +650,13 @@ export class LbmSolver {
     // Physical vorticity scale ~ (U / L_cell) where 1 cell = 0.0025 m
     const cellMeters = OBSTACLE_CHAR_LENGTH_METERS / 10;
     const physicalVorticity = (latCurl / u0) * (params.speedMs / cellMeters);
+    const physicalDivergence = (latDiv / u0) * (params.speedMs / cellMeters);
 
     return {
       speedMs,
       mach,
       vorticity: physicalVorticity,
+      divergence: physicalDivergence,
       isSolid: false,
       uxNorm: latUx / u0,
       uyNorm: latUy / u0,

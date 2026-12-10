@@ -14,9 +14,9 @@ export interface FluidProperties {
 
 export type RegimePreference = 'auto' | 'subsonic' | 'supersonic';
 export type ActiveRegime = 'subsonic' | 'supersonic';
-export type FlowStateBadge = 'Laminar' | 'Transitional' | 'Turbulent' | 'Supersonic';
+export type FlowStateBadge = 'Laminar' | 'Transitional' | '2D Chaotic' | 'Supersonic';
 
-export type VisualizationMode = 'mach' | 'vorticity' | 'aftermath';
+export type VisualizationMode = 'mach' | 'vorticity' | 'divergence' | 'aftermath';
 
 export type ObstaclePresetId =
   | 'cylinder'
@@ -31,7 +31,7 @@ export type InteractionTool = 'move' | 'draw' | 'erase';
 export interface SimulationParams {
   fluid: FluidId;
   speedMs: number;
-  viscosityMultiplier: number; // scales effective viscosity (lower -> higher Re -> turbulent)
+  viscosityMultiplier: number; // scales effective viscosity (lower -> higher Re -> 2D chaotic)
   regimePreference: RegimePreference;
   nozzleWidthFrac: number; // 0.15 .. 1.0
   nozzleOffsetFrac: number; // -0.4 .. +0.4
@@ -87,6 +87,7 @@ export interface ProbeReading {
   speedMs: number;
   mach: number;
   vorticity: number; // physical 1/s estimate
+  divergence: number; // physical 1/s estimate (dux/dx + duy/dy)
   isSolid: boolean;
   uxNorm: number;
   uyNorm: number;

@@ -28,7 +28,7 @@ import type {
   TelemetryData,
   UploadedImageAsset,
 } from '../types/simulation';
-import { AFTERMATH_LUT, MACH_LUT, VORTICITY_LUT } from './colormaps';
+import { AFTERMATH_LUT, DIVERGENCE_LUT, MACH_LUT, VORTICITY_LUT } from './colormaps';
 
 interface TracerParticle {
   x: number; // normalized [0..1]
@@ -221,6 +221,7 @@ export class WindTunnelRenderer {
       const u0Inv = 1 / Math.max(lbmOp.u0, 1e-4);
       const freestreamM = Math.max(lbmOp.freestreamMach, 1e-4);
       const curlMax = Math.max(0.032, lbmOp.u0 * 0.34);
+      const divMax = Math.max(0.012, lbmOp.u0 * 0.14);
 
       for (let i = 0; i < nx * ny; i++) {
         const pIdx = i * 4;
@@ -241,6 +242,9 @@ export class WindTunnelRenderer {
         } else if (mode === 'aftermath') {
           normVal = clamp(lbmSolver.avgMach[i] / Math.max(machScaleMax, 1e-4), 0, 1);
           lut = AFTERMATH_LUT;
+        } else if (mode === 'divergence') {
+          normVal = clamp(0.5 + 0.5 * (lbmSolver.div[i] / divMax), 0, 1);
+          lut = DIVERGENCE_LUT;
         } else {
           // Vorticity diverging
           normVal = clamp(0.5 + 0.5 * (lbmSolver.curl[i] / curlMax), 0, 1);
@@ -259,6 +263,7 @@ export class WindTunnelRenderer {
       const nx = SUPERSONIC_NX;
       const ny = SUPERSONIC_NY;
       const curlMax = 0.085;
+      const divMax = 0.12;
 
       for (let i = 0; i < nx * ny; i++) {
         const pIdx = i * 4;
@@ -278,6 +283,9 @@ export class WindTunnelRenderer {
         } else if (mode === 'aftermath') {
           normVal = clamp(supersonicSolver.avgMachField[i] / Math.max(machScaleMax, 1.0), 0, 1);
           lut = AFTERMATH_LUT;
+        } else if (mode === 'divergence') {
+          normVal = clamp(0.5 + 0.5 * (supersonicSolver.divField[i] / divMax), 0, 1);
+          lut = DIVERGENCE_LUT;
         } else {
           normVal = clamp(0.5 + 0.5 * (supersonicSolver.curlField[i] / curlMax), 0, 1);
           lut = VORTICITY_LUT;
@@ -1006,7 +1014,9 @@ export class WindTunnelRenderer {
         ? `Field: Mach Number / Speed Gradient (0.00 → ${data.machScaleMax.toFixed(2)} M)`
         : data.params.visualization === 'vorticity'
           ? 'Field: Vorticity / Curl (Clockwise Cyan ↔ Counter-Clockwise Amber)'
-          : `Field: Time-Averaged Speed Aftermath (0.00 → ${data.machScaleMax.toFixed(2)} M)`;
+          : data.params.visualization === 'divergence'
+            ? 'Field: Divergence / ∇·u (Compression Magenta ↔ Expansion Teal)'
+            : `Field: Time-Averaged Speed Aftermath (0.00 → ${data.machScaleMax.toFixed(2)} M)`;
     ctx.fillText(vizLabel, 24, headerH + tunnelH + 26);
 
     const stamp = new Date().toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
